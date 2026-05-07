@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-multipart
+pypdf
+sentence-transformers
+faiss-cpu
+psutil
+llama-cpp-python
+# libzim # Required if using library features (requires system libzim-dev)

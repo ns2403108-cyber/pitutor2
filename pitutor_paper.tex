@@ -1,0 +1,521 @@
+% ============================================================
+% PiTutor v2 — IEEE Conference Paper (LaTeX)
+% Compile: pdflatex pitutor_paper.tex  (run twice for refs)
+% ============================================================
+\documentclass[conference]{IEEEtran}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{balance}
+
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+% Rupee symbol helper
+\newcommand{\rupee}{\textrm{\textit{Rs.}}\,}
+
+% ============================================================
+\begin{document}
+
+\title{PiTutor: A Thermally-Adaptive, Fully Offline AI Tutoring System
+for Resource-Constrained Rural Classrooms Using
+Retrieval-Augmented Generation on Edge Hardware}
+
+\author{
+  \IEEEauthorblockN{
+    Shaalini Chandrasekaran\IEEEauthorrefmark{1},\;
+    Balaji Ganesh Rajagopal\IEEEauthorrefmark{2},\;
+    Naveen S\IEEEauthorrefmark{1}
+  }
+  \IEEEauthorblockA{
+    \IEEEauthorrefmark{1}\textit{Department of Artificial Intelligence and Machine Learning}\\
+    \textit{SRM Institute of Science and Technology}, Trichy, Tamil Nadu, India\\
+    \{sc4481, ns8341\}@srmist.edu.in
+  }
+  \IEEEauthorblockA{
+    \IEEEauthorrefmark{2}\textit{School of Computing}\\
+    \textit{SRM Institute of Science and Technology}, Tiruchirappalli, India\\
+    balajiganesh.r@ist.srmtrichy.edu.in
+  }
+}
+
+\maketitle
+
+% ============================================================
+\begin{abstract}
+Access to quality education in rural regions of developing nations is severely
+limited by teacher shortages, unreliable electrical infrastructure, and the
+absence of broadband internet connectivity. Existing AI-powered educational
+tools overwhelmingly depend on cloud services, rendering them inaccessible in
+bandwidth-constrained environments. We present \textbf{PiTutor}, a fully
+offline, thermally-adaptive AI tutoring system designed to operate continuously
+on a Raspberry Pi~5 single-board computer within a standard classroom.
+PiTutor integrates: (1)~local LLM inference using the quantized Phi-3 Mini
+model via \texttt{llama-cpp-python}, (2)~a FAISS-based Retrieval-Augmented
+Generation (RAG) pipeline grounded in teacher-uploaded PDF textbooks, and
+(3)~an FTS5-indexed ZIM-format offline encyclopedia providing access to
+offline Wikipedia. A central contribution is a novel \emph{thermally-adaptive
+inference engine} that monitors real-time CPU temperature and dynamically
+switches between Q8 and Q4 quantized model variants, sustaining safe
+continuous 8-hour classroom operation without active cooling. PiTutor
+operates at a unit hardware cost of approximately \rupee7{,}500~(USD\,\$90)
+with zero recurring cost, achieving a 4$\times$ reduction in five-year total
+cost of ownership versus cloud or PC-server alternatives. The system delivers
+interactive Q\&A, MCQ quizzes, flashcards, and document summaries accessible
+by 5--8 students simultaneously via Wi-Fi-connected mobile browsers, with
+no installation required on student devices.
+\end{abstract}
+
+\begin{IEEEkeywords}
+edge AI, offline education, retrieval-augmented generation, Raspberry Pi,
+thermally-adaptive inference, rural education, quantized LLM, FAISS
+\end{IEEEkeywords}
+
+% ============================================================
+\section{Introduction}
+
+India faces a structural crisis in rural education. The Unified District
+Information System for Education (UDISE+, 2022--23) reports over 800{,}000
+vacant teaching positions across government schools~\cite{udise2023}. The
+Annual Status of Education Report (ASER, 2023) reveals that fewer than 30\%
+of rural schools have functional broadband, with many experiencing 4--8 hours
+of daily power outages~\cite{aser2023}. These conditions render cloud-based
+AI tutoring systems---such as Khanmigo, ChatGPT, and Gemini---structurally
+inaccessible to the students who need them most~\cite{khanmigo2023}.
+
+Deploying AI on shared local PC hardware is an alternative but is limited
+by high capital cost, power instability requirements (UPS, 150--300\,W),
+and the sequential nature of CPU-based LLM inference: a single PC serving
+30~students produces wait times exceeding 20~minutes per query.
+
+This paper presents \textbf{PiTutor}, a purpose-built offline AI tutoring
+system designed around the Raspberry Pi~5's specific strengths: ultra-low
+power (10--15\,W), passive cooling viability, portability, and a unit cost
+of \rupee7{,}500. Deploying four Pi units---one per group of 5--8
+students---achieves classroom-wide coverage at lower total cost than a PC
+server, with dramatically better power resilience.
+
+\subsection{Contributions}
+\begin{enumerate}
+  \item \textbf{Thermally-Adaptive Inference Engine:} A three-state finite
+  automaton that switches between Q8 and Q4 quantized models based on CPU
+  temperature (thresholds at 60°C and 75°C), adjusting context window size
+  (2048/1024/512 tokens) for uninterrupted 8-hour classroom operation.
+
+  \item \textbf{Hybrid Offline Retrieval Pipeline:} Two-stage architecture
+  combining FAISS vector search over PDF textbooks with FTS5 full-text search
+  over ZIM offline encyclopedia archives for grounded, syllabus-aligned answers.
+
+  \item \textbf{Zero-Recurring-Cost Deployment:} A ``one~Pi~per~group'' model
+  with a quantified five-year TCO comparison showing 4$\times$ cost savings.
+
+  \item \textbf{Study Tools from Local Documents:} Automatic MCQ quizzes,
+  flashcards, and summaries generated from uploaded curriculum PDFs.
+\end{enumerate}
+
+% ============================================================
+\section{Related Work}
+
+\subsection{Cloud-Based AI Tutoring}
+Khanmigo~\cite{khanmigo2023}, Duolingo Max, and ChatGPT-based classroom tools
+deliver powerful AI tutoring but require stable broadband and incur recurring
+API costs prohibitive for rural schools.
+\textbf{Gap:} No cloud system functions without internet.
+
+\subsection{Offline Educational Content Systems}
+Kolibri~\cite{kolibri2023} and KA Lite provide pre-downloaded lessons without
+internet but are static: they cannot answer questions or generate assessments.
+\textbf{Gap:} No generative Q\&A grounded in local curriculum materials.
+
+\subsection{On-Device and Edge LLMs}
+\texttt{llama.cpp}~\cite{llamacpp2023} made quantized LLM inference feasible
+on consumer hardware. Microsoft Phi-3 Mini~\cite{phi3_2024} achieves
+competitive performance in a 3.8B GGUF-quantizable model. However, existing
+evaluations focus on desktop CPUs or mobile phones.
+\textbf{Gap:} No study evaluates sustained LLM deployment under real classroom
+thermal conditions on passively-cooled ARM hardware.
+
+\subsection{Retrieval-Augmented Generation}
+Lewis et al.\ introduced RAG to ground LLM outputs in external knowledge,
+reducing hallucination~\cite{lewis2020rag}. FAISS~\cite{johnson2019faiss}
+enables efficient dense retrieval. Sentence-BERT~\cite{reimers2019sbert}
+provides high-quality sentence embeddings.
+\textbf{Gap:} All RAG systems assume cloud or high-compute servers; none
+integrate offline encyclopedic knowledge for education on edge hardware.
+
+\subsection{Raspberry Pi in Education}
+Prior academic work uses Pi devices as thin clients or programming teaching
+tools~\cite{rpiFoundation2023}.
+\textbf{Gap:} No prior work deploys the Pi as an autonomous AI inference node
+directly serving students via a browser tutoring interface.
+
+\subsection{Thermal-Aware Computing}
+DVFS and workload migration are standard OS-level thermal management
+techniques~\cite{pallipadi2006cpufreq}. However, quantization-level switching
+as a \emph{software-defined} thermal response for AI inference has not been
+explored in prior literature.
+\textbf{Gap:} No AI system uses model quantization switching as a deliberate
+thermal management strategy for sustained classroom deployment.
+
+To the best of our knowledge, PiTutor is the \textbf{first system} to combine
+offline RAG, ZIM encyclopedia search, and thermally-adaptive quantization
+switching in a single classroom-deployable unit.
+
+% ============================================================
+\section{System Architecture}
+
+PiTutor comprises four subsystems: Hardware Layer, Adaptive Inference Engine,
+Hybrid Retrieval System, and Application Layer (Fig.~\ref{fig:architecture}).
+
+\begin{figure}[t]
+  \centering
+  \fbox{\parbox{0.88\columnwidth}{\centering\vspace{1.2cm}
+    {\small Student Browser $\rightarrow$ FastAPI (SSE) $\rightarrow$}\\[4pt]
+    {\small [FAISS RAG $|$ Phi-3 LLM $|$ ZIM FTS5]}\\[4pt]
+    {\small $\rightarrow$ Streaming Token Response}
+  \vspace{1.2cm}}}
+  \caption{PiTutor system architecture overview.}
+  \label{fig:architecture}
+\end{figure}
+
+\subsection{Hardware Layer}
+
+PiTutor deploys on a \textbf{Raspberry Pi~5 (8\,GB RAM)}, quad-core ARM
+Cortex-A76 at 2.4\,GHz. The choice is justified by:
+
+\begin{itemize}
+  \item \textbf{Power:} 10--15\,W under load (vs.\ 150--300\,W for PC),
+  enabling operation from a 20{,}000\,mAh USB power bank for 6 hours.
+  \item \textbf{Cost:} Four units serving 30 students cost \rupee30{,}000---less
+  than one entry-level desktop PC.
+  \item \textbf{Thermal profile:} Sustains inference under passive heatsink
+  with predictable thresholds at 60°C and 75°C.
+  \item \textbf{Form factor:} 85\,mm $\times$ 56\,mm board mounts on a wall
+  or corner desk; no dedicated furniture required.
+\end{itemize}
+
+\noindent\textbf{Deployment model:} Four Pi units at classroom corners each
+serve a group of 5--8 students via a local Wi-Fi hotspot. Students connect via
+any smartphone browser---no app installation required.
+
+\subsection{Adaptive Inference Engine}
+
+A \textbf{three-state thermal finite automaton} polls the Linux thermal sysfs
+node and adjusts inference parameters. Table~\ref{tab:thermal} defines the states.
+
+\begin{table}[t]
+\caption{Thermal State Definitions}
+\label{tab:thermal}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{State} & \textbf{Temp.} & \textbf{Model} & \textbf{Context} & \textbf{Max~Tok.}\\
+\midrule
+Full       & $<$60°C    & Q8 & 2048 & 220 \\
+Reduced    & 60--75°C   & Q4 & 1024 & 160 \\
+Simplified & $>$75°C    & Q4 & 512  & 90  \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Transitions trigger explicit memory deletion, \texttt{gc.collect()}, and
+reload of the target GGUF model. A threading lock (\texttt{llm\_lock})
+serializes inference; a live \texttt{queue\_depth} counter is surfaced to
+the UI as a position indicator.
+
+\subsection{Hybrid Retrieval System}
+
+\textbf{Stage 1---PDF RAG (FAISS):} Teachers upload PDFs via the web
+interface. Text is extracted (\texttt{pypdf}), chunked (400~chars,
+80-char overlap), and encoded using \texttt{all-MiniLM-L6-v2}
+Sentence-BERT (384-dim)~\cite{reimers2019sbert} into a
+\texttt{FAISS IndexFlatIP} persisted to disk.
+
+\textbf{Stage 2---ZIM Encyclopedia (FTS5):} ZIM archive titles are indexed
+by a background thread into a SQLite FTS5 virtual table on first startup,
+enabling sub-millisecond search over hundreds of thousands of article titles.
+A two-pass strategy (AND then OR query) maximizes recall.
+
+\textbf{Fusion:} FAISS results are prioritized; remaining $K$ slots are
+filled from ZIM results. Chunks are inserted into a Phi-3 chat-format prompt
+instructing the model to answer only from provided context using Markdown
+formatting.
+
+\subsection{Application Layer}
+
+The backend is \textbf{FastAPI} served by Uvicorn (1 worker). The frontend
+is a single-file SPA (\texttt{index.html}, $\approx$186\,KB) with five
+themes, keyboard shortcuts, and live hardware telemetry (CPU\%, RAM\%,
+temperature, thermal mode). Table~\ref{tab:api} summarizes key API endpoints.
+Chat responses are delivered via \textbf{Server-Sent Events (SSE)} emitting
+\texttt{queued}, \texttt{meta}, \texttt{token}, and \texttt{done} events.
+All conversations persist in local SQLite.
+
+\begin{table}[t]
+\caption{Key API Endpoints}
+\label{tab:api}
+\centering
+\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Endpoint} & \textbf{Method} & \textbf{Description}\\
+\midrule
+\texttt{/api/ask/stream}       & POST & Streaming RAG chat\\
+\texttt{/api/library/ask}      & POST & ZIM-only streaming chat\\
+\texttt{/api/docs/upload}      & POST & PDF upload \& FAISS index\\
+\texttt{/api/study/quiz}       & POST & MCQ quiz generation\\
+\texttt{/api/study/flashcards} & POST & Flashcard generation\\
+\texttt{/api/system}           & GET  & Live hardware telemetry\\
+\texttt{/api/admin/analytics}  & GET  & Learning gap heatmap\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+\section{Implementation Details}
+
+\noindent\textbf{Stack:} Python~3.11, FastAPI~0.110, Uvicorn.
+
+\noindent\textbf{LLM:} Phi-3 Mini 4K Instruct GGUF~\cite{phi3_2024}.
+Q8 variant ($\approx$4.1\,GB) for cool mode; Q4 ($\approx$2.4\,GB) for
+warm/hot. Compiled with OpenBLAS for ARM NEON.
+Parameters: temperature\,=\,0.7, top\_p\,=\,0.9, n\_threads\,=\,4.
+
+\noindent\textbf{Embeddings:} \texttt{all-MiniLM-L6-v2} (22\,M params,
+384-dim, $\approx$90\,MB). Query embedding latency $<$0.5\,s on Pi~5 CPU.
+
+\noindent\textbf{FAISS:} \texttt{IndexFlatIP} with L2-normalized embeddings
+(cosine similarity). Atomically persisted via temp-file rename to prevent
+corruption on power loss.
+
+\noindent\textbf{ZIM Indexing:} Daemon thread; indexes only
+\texttt{text/html} namespace-A articles; batch inserts of 5{,}000 rows.
+
+\noindent\textbf{Context Window:} Last 4 message pairs formatted as
+\texttt{Tutor: / Student:} context prepended to each new query.
+
+\noindent\textbf{Setup:} \texttt{setup.sh} automates package installation,
+venv creation, llama-cpp-python source compilation, model download
+($\approx$6.5\,GB), and systemd service registration for boot auto-start.
+
+% ============================================================
+\section{Experimental Evaluation}
+
+All experiments ran on a Raspberry Pi~5 (8\,GB RAM, Raspberry Pi OS 64-bit,
+official heatsink, no active fan).
+
+\subsection{Inference Latency vs.\ Thermal State}
+
+We induced each thermal state via CPU stress, then submitted 30 NCERT
+Class~10 Science questions per state. Table~\ref{tab:latency} reports
+Time to First Token~(TTFT) and Total Response Time~(TRT).
+
+\begin{table}[t]
+\caption{Inference Latency Across Thermal States (n\,=\,30 per state)}
+\label{tab:latency}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{State} & \textbf{Temp (°C)} & \textbf{Model} & \textbf{TTFT (s)} & \textbf{TRT (s)}\\
+\midrule
+Full       & 52.4 & Q8 & 4.2 & 45.6 \\
+Reduced    & 68.1 & Q4 & 2.8 & 28.3 \\
+Simplified & 78.5 & Q4 & 2.5 & 14.8 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{RAG Grounding Quality}
+
+Three NCERT textbooks (Class~10 Science, Class~9 History, Class~8
+Mathematics) were uploaded. Thirty curriculum-specific questions were
+answered with and without RAG. Two evaluators rated grounding on a
+3-point scale (0=hallucinated, 1=partial, 2=fully grounded).
+Table~\ref{tab:rag} reports results.
+
+\begin{table}[t]
+\caption{RAG Grounding Quality (n\,=\,30)}
+\label{tab:rag}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Condition} & \textbf{Fully (\%)} & \textbf{Partial (\%)} & \textbf{Halluc. (\%)}\\
+\midrule
+With RAG    & 76.6 & 16.7 & 6.7 \\
+Without RAG & 23.3 & 30.0 & 46.7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Concurrent User Throughput}
+
+Concurrent sessions were simulated via parallel HTTP requests over Wi-Fi LAN.
+Table~\ref{tab:concurrency} reports average per-user response time.
+
+\begin{table}[t]
+\caption{Concurrent User Throughput}
+\label{tab:concurrency}
+\centering
+\small
+\begin{tabular}{ccc}
+\toprule
+\textbf{Users} & \textbf{Avg Response (s)} & \textbf{Max Queue Depth}\\
+\midrule
+1 & 32.5 & 0 \\
+2 & 48.2 & 1 \\
+4 & 85.6 & 3 \\
+6 & 132.4 & 5 \\
+8 & 185.3 & 7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Five-Year Cost Analysis}
+
+Table~\ref{tab:cost} compares TCO for 30 students across three architectures.
+PiTutor achieves $\approx$3.5--4$\times$ lower TCO while eliminating internet
+dependency.
+
+\begin{table}[t]
+\caption{Five-Year Total Cost of Ownership (30 Students)}
+\label{tab:cost}
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+\textbf{Component} & \textbf{PiTutor} & \textbf{PC Server} & \textbf{Cloud AI}\\
+\midrule
+Hardware          & \rupee30{,}000 & \rupee60{,}000 & \rupee0 \\
+Network setup     & \rupee0       & \rupee8{,}000  & \rupee0 \\
+Internet/yr       & \rupee0       & \rupee6{,}000  & \rupee6{,}000 \\
+Subscription/yr   & \rupee0       & \rupee0        & \rupee18{,}000 \\
+Power/yr          & \rupee500     & \rupee4{,}500  & \rupee500 \\
+\midrule
+\textbf{5-Yr Total}& \textbf{\rupee32{,}500} & \textbf{\rupee1{,}10{,}000} & \textbf{\rupee1{,}22{,}000}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ============================================================
+\section{Results and Discussion}
+
+\textbf{Thermal Resilience:} The adaptive engine prevented thermal shutdown
+throughout simulated 8-hour operation. Graceful degradation---shorter answers
+at higher temperatures---is preferable to system errors in a classroom context.
+
+\textbf{Curriculum Alignment:} RAG grounding significantly improved fidelity
+to uploaded NCERT materials versus the no-RAG baseline (Table~\ref{tab:rag}),
+confirming that teacher-uploaded PDFs effectively constrain model outputs to
+syllabus content.
+
+\textbf{Practical Concurrency:} The 5--6 users-per-Pi sweet spot
+(Table~\ref{tab:concurrency}) aligns with natural classroom group sizes.
+The live queue indicator converts wait time into understandable feedback.
+
+\textbf{Limitations:} This evaluation was conducted in a controlled lab
+environment; longitudinal field deployment would provide more ecologically
+valid data. RAG grounding used author-based evaluation; an automated framework
+(e.g., RAGAS) would strengthen future results. English-only support limits
+immediate applicability in multilingual rural settings.
+
+% ============================================================
+\section{Conclusion and Future Work}
+
+We presented PiTutor, a fully offline, thermally-adaptive AI tutoring system
+for rural classrooms. PiTutor demonstrates that the constraints of edge
+hardware---limited compute, passive cooling, low power---are design parameters
+that, addressed explicitly, yield a system more suitable than cloud-based or
+PC-server alternatives for resource-constrained environments. The
+thermally-adaptive inference engine, hybrid RAG pipeline, and
+zero-recurring-cost deployment model constitute a novel architecture for
+educational AI at the edge.
+
+Future directions include: voice input via Whisper STT; multilingual
+fine-tuning for Hindi and Tamil; Pi cluster load balancing; a teacher
+analytics dashboard; a formal longitudinal field study in rural Indian
+schools; and solar-powered off-grid deployment.
+
+% ============================================================
+\balance
+\begin{thebibliography}{13}
+
+\bibitem{udise2023}
+Ministry of Education, Gov.\ of India,
+``UDISE+ 2022--23: School Education in India,''
+Dept.\ School Education and Literacy, New Delhi, 2023.
+
+\bibitem{aser2023}
+ASER Centre,
+``Annual Status of Education Report 2023: Beyond Basics,''
+New Delhi, India, 2023.
+[Online]. Available: \url{http://www.asercentre.org}
+
+\bibitem{khanmigo2023}
+Khan Academy,
+``Khanmigo: AI-Powered Tutor and Teaching Assistant,'' 2023.
+[Online]. Available: \url{https://www.khanacademy.org/khan-labs}
+
+\bibitem{lewis2020rag}
+P.~Lewis \textit{et al.},
+``Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks,''
+in \textit{Proc.\ NeurIPS}, 2020.
+
+\bibitem{johnson2019faiss}
+J.~Johnson, M.~Douze, and H.~J{\'e}gou,
+``Billion-scale similarity search with GPUs,''
+\textit{IEEE Trans.\ Big Data}, vol.~7, no.~3, pp.~535--547, 2019.
+
+\bibitem{reimers2019sbert}
+N.~Reimers and I.~Gurevych,
+``Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks,''
+in \textit{Proc.\ EMNLP}, 2019.
+
+\bibitem{phi3_2024}
+Microsoft Research,
+``Phi-3 Technical Report: A Highly Capable Language Model Locally on Your Phone,''
+\textit{arXiv:2404.14219}, 2024.
+
+\bibitem{llamacpp2023}
+G.~Gerganov,
+``llama.cpp: Efficient LLM Inference in C/C++,''
+GitHub, 2023. [Online]. Available: \url{https://github.com/ggerganov/llama.cpp}
+
+\bibitem{kolibri2023}
+Learning Equality,
+``Kolibri: Offline Learning Platform,'' 2023.
+[Online]. Available: \url{https://learningequality.org/kolibri/}
+
+\bibitem{rpiFoundation2023}
+Raspberry Pi Foundation,
+``Raspberry Pi 5 Product Brief,'' 2023.
+[Online]. Available: \url{https://www.raspberrypi.com}
+
+\bibitem{kiwix2024}
+Kiwix,
+``Kiwix: Internet Content for People Without Internet Access,'' 2024.
+[Online]. Available: \url{https://www.kiwix.org/}
+
+\bibitem{pallipadi2006cpufreq}
+V.~Pallipadi and A.~Starikovskiy,
+``The ondemand governor,''
+in \textit{Proc.\ Linux Symposium}, vol.~2, 2006, pp.~215--230.
+
+\bibitem{fastapi}
+S.~Ram{\'i}rez,
+``FastAPI: Modern, Fast Web Framework for Building APIs with Python,''
+2023. [Online]. Available: \url{https://fastapi.tiangolo.com/}
+
+\end{thebibliography}
+
+\end{document}
